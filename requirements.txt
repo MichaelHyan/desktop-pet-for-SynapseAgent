@@ -1,0 +1,19 @@
+# dsh-pet 桌宠插件依赖
+# ---------------------------------------------------------------
+# 分层窗口（UpdateLayeredWindow）与消息泵
+pywin32>=306
+# 图像合成（镜像 / 倾斜 / 挤压 / 气泡配图）
+pillow>=9.0
+# 预乘 alpha 加速（整幅向量化，避免逐像素 Python 循环）
+numpy>=1.20
+# 与 SynapseAgent 后端通讯
+requests>=2.25
+
+# ---------------------------------------------------------------
+# 额外需要：ffmpeg（不在 pip 里）
+#   本插件显式用 -c:v libvpx-vp9 解码 webm，默认解码器会丢 alpha 通道。
+#   安装方式任选其一：
+#     1) 装到 PATH：winget install Gyan.FFmpeg
+#     2) 设环境变量 DSH_PET_FFMPEG 指向 ffmpeg.exe
+#     3) 把 ffmpeg.exe 放进插件目录的 bin/ 下
+#   自检：python main.py --check

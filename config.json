@@ -1,0 +1,69 @@
+{
+  "backend": {
+    "url": "http://127.0.0.1:56700/cnmd",
+    "timeout": 15,
+    "statePollSec": 2.0
+  },
+  "pet": {
+    "name": "deepseek",
+    "size": 462,
+    "corner": "top-right",
+    "marginX": 24,
+    "marginY": 100,
+    "topmost": true,
+    "clickSoundEnabled": true,
+    "whisperEnabled": true,
+    "workStatusEnabled": true,
+    "fixedEnabled": false,
+    "dragEnabled": true,
+    "bubbleSec": 10
+  },
+  "physics": {
+    "gravity": 1400,
+    "restitution": 0.78,
+    "groundFriction": 2.5,
+    "ceilingBounce": true,
+    "throwPower": 1.0,
+    "impactAnimEnabled": true,
+    "flightTilt": true,
+    "dragSpring": true
+  },
+  "eventsRefreshSec": {
+    "whisper": 300,
+    "sleepTalk": 60
+  },
+  "prompt": {
+    "overwriteEnabled": true,
+    "basePreset": "agent_modify",
+    "baseDir": "../..",
+    "appendFile": "prompt.md",
+    "skills": ["天气查询", "黄历"],
+    "skillDir": "../../skills",
+    "skillCharLimit": 1200,
+    "features": ["weather", "almanac"]
+  },
+  "whisper": {
+    "trigger": "（碎碎念）"
+  },
+  "sleepTalk": {
+    "trigger": "（说梦话）"
+  },
+  "features": {
+    "weather": {
+      "label": "查天气",
+      "trigger": "（天气 {arg}）",
+      "argHint": "城市名，如 北京"
+    },
+    "almanac": {
+      "label": "看黄历",
+      "trigger": "（黄历）",
+      "argHint": ""
+    }
+  },
+  "chat": {
+    "animationEnabled": true,
+    "animationLimit": 40,
+    "imageEnabled": true,
+    "imageLimit": 20
+  }
+}
