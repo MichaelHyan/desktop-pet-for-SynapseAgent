@@ -1,36 +1,26 @@
 # -*- coding: utf-8 -*-
 '''
-提示词组装：基线（后端预设）+ 桌宠追加段。
+提示词组装：只读本插件的 `prompt.md`。
 ================================================================
-**这是本插件最容易出错的一处，先说清为什么这样设计。**
+**架构约定（不可变）**：桌宠的整份系统提示词就是 `prompt.md` 展开后的文本，
+不从后端 `prompt_loader/` 读任何东西、也不与后端预设拼接。
 
-后端 `prompt_loader/prompt.py::load()` 的逻辑是：
+早先的实现是「后端基线（persona+skills+extra）+ 桌宠追加段」，理由是怕
+覆写之后丢掉后端自带的工具规范。但那样有两个实际代价：
 
-    if prp[:15] == 'PROMPTOVERWRITE':
-        return prp[15:].strip()      # 彻底替换，一行预设都不加载
+  * 提示词随后端预设变动而漂移，同一只桌宠在不同仓库状态下说话不一样；
+  * 基线动辄上万字，覆写时整包塞进会话，成本和不确定性都高。
 
-也就是说覆写是**全量替换**。如果只送一份自写的桌宠模板，后端的
-`skill_modify.md`（全部工具指令规范：读文件、跑命令、技能、MCP…）
-与 `extra/agent_modify.md`（工作模式、代码协助规则）就**全部丢失**，
-桌宠发一句碎碎念之后，用户在 CLI 里就只剩一个会聊天的空壳。
+现在统一到 `prompt.md` 一份文件：改性格、改规程、改清单，只看这一个文件。
+它里面允许出现的占位符只有下面五个，全部来自本插件的配置：
 
-所以正确做法是「**基线 + 追加**」：
+    {{NAME}}      pet.name
+    {{PERSONA}}   animations.json 的 whisperPrompt
+    {{SKILLS}}    prompt.skills 列出的技能正文
+    {{ACTIONS}}   categories 下的动作清单
+    {{MEMES}}     表情包清单
 
-    完整提示词 = persona + skills + extra        ← 后端当前预设，一字不改
-               + 桌宠人设段
-               + 触发词规程 + 技能用法 + 动作/配图表
-
-基线从 `prompt_loader/` 现读，预设名由 `config.json` 的 `prompt.basePreset`
-指定（默认 `agent_modify`）。读不到基线时退回纯追加段，并在自检里告警——
-宁可少一段人设，也不能把工具能力弄没。
-
-**占位符必须复刻后端的替换规则**，否则会把 `{config['base_path']}`
-原样送进提示词。后端做的是：
-
-    skills_text.replace("{config['base_path']}", base_path)
-               .replace("{platform.system()}", platform.system())
-
-本模块照抄这两条。
+除这五个之外，文件内容**原样进入提示词**，不做任何拼接或改写。
 
 写入约束：本文件的源码里**不出现工具调用标签的字面量**（会被指令层拦截），
 需要时一律用拼接构造。
@@ -38,9 +28,7 @@
 
 from __future__ import annotations
 
-import json
 import os
-import platform
 from typing import Any, Dict, List, Optional
 
 from . import menu as menu_mod
@@ -61,23 +49,10 @@ _TOKEN_ACTIONS = '{{ACTIONS}}'
 _TOKEN_MEMES = '{{MEMES}}'
 
 
-# ---------------------------------------------------------------- 基线读取
+# ---------------------------------------------------------------- 读取
 def _plugin_root() -> str:
     '''插件目录（本文件上两级）。'''
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
-def _resolve_base_dir(cfg: PetConfig) -> str:
-    '''
-    基线根目录（SynapseAgent 根，含 prompt_loader/）。
-
-    @param cfg: 成品配置（`prompt.baseDir` 相对插件目录）
-    @returns: 绝对路径
-    '''
-    raw = cfg.prompt_base_dir or '../..'
-    if os.path.isabs(raw):
-        return os.path.normpath(raw)
-    return os.path.normpath(os.path.join(_plugin_root(), raw))
 
 
 def _read_text(path: str) -> str:
@@ -90,131 +65,6 @@ def _read_text(path: str) -> str:
     except Exception as e:  # noqa: BLE001
         print('[dsh-pet] 读取失败 %s: %s' % (os.path.basename(path), e))
         return ''
-
-
-def _load_backend_config(root: str) -> Dict[str, Any]:
-    '''
-    读后端的 `config/config.json`，主要为了拿 `base_path` 做占位符替换。
-
-    @param root: SynapseAgent 根
-    @returns: 字典；读不到返回空字典
-    '''
-    path = os.path.join(root, 'config', 'config.json')
-    text = _read_text(path)
-    if not text:
-        return {}
-    try:
-        data = json.loads(text)
-        return data if isinstance(data, dict) else {}
-    except Exception:  # noqa: BLE001
-        return {}
-
-
-def _apply_placeholders(text: str, base_path: str) -> str:
-    '''
-    复刻后端 prompt.py 的占位符替换。
-
-    后端用两个罕见的字面量做替换目标，这里必须完全一致：
-      `{config['base_path']}` → 实际仓库路径
-      `{platform.system()}`   → Windows / Linux / Darwin
-
-    @param text: 原文
-    @param base_path: 后端 base_path
-    @returns: 替换后的文本
-    '''
-    if not text:
-        return text
-    key_base = '{config' + "['base_path']}"
-    key_platform = '{platform.system()}'
-    return text.replace(key_base, base_path).replace(key_platform, platform.system())
-
-
-def load_base_prompt(cfg: PetConfig) -> str:
-    '''
-    拼出后端当前的预设提示词（persona + skills + extra）。
-
-    @param cfg: 成品配置
-    @returns: 基线全文；没有可用的基线时返回空串
-    '''
-    preset_name = (cfg.prompt_base_preset or '').strip()
-    if not preset_name:
-        return ''
-
-    root = _resolve_base_dir(cfg)
-    loader = os.path.join(root, 'prompt_loader')
-    cfg_path = os.path.join(loader, 'config.json')
-    text = _read_text(cfg_path)
-    if not text:
-        print('[dsh-pet] 基线缺失：%s 读不到（提示词将只有追加段）' % cfg_path)
-        return ''
-    try:
-        presets = json.loads(text)
-    except Exception as e:  # noqa: BLE001
-        print('[dsh-pet] 基线预设解析失败: %s' % e)
-        return ''
-    preset = presets.get(preset_name) if isinstance(presets, dict) else None
-    if not isinstance(preset, dict):
-        print('[dsh-pet] 基线里没有预设 %r（可选：%s）'
-              % (preset_name, '、'.join(presets.keys()) if isinstance(presets, dict) else '无'))
-        return ''
-
-    backend_cfg = _load_backend_config(root)
-    base_path = str(backend_cfg.get('base_path') or '')
-
-    parts: List[str] = []
-    for seg in ('persona', 'skills', 'extra'):
-        name = preset.get(seg)
-        if not name or name == 'none':
-            continue
-        body = _read_text(os.path.join(loader, seg, str(name) + '.md'))
-        if body.strip():
-            parts.append(_apply_placeholders(body, base_path).strip())
-    if not parts:
-        print('[dsh-pet] 基线预设 %r 的三段全为空' % preset_name)
-        return ''
-    return '\n\n'.join(parts)
-
-
-def base_prompt_summary(cfg: PetConfig) -> Dict[str, Any]:
-    '''
-    基线诊断信息（自检与预览用）。
-
-    @param cfg: 成品配置
-    @returns: {preset, root, chars, ok, segs}
-    '''
-    root = _resolve_base_dir(cfg)
-    loader = os.path.join(root, 'prompt_loader')
-    preset_name = (cfg.prompt_base_preset or '').strip()
-    info: Dict[str, Any] = {
-        'preset': preset_name,
-        'root': root,
-        'loader': loader,
-        'chars': 0,
-        'ok': False,
-        'segs': [],
-    }
-    if not preset_name:
-        return info
-    text = _read_text(os.path.join(loader, 'config.json'))
-    if not text:
-        return info
-    try:
-        presets = json.loads(text)
-    except Exception:  # noqa: BLE001
-        return info
-    preset = presets.get(preset_name) if isinstance(presets, dict) else None
-    if not isinstance(preset, dict):
-        return info
-    for seg in ('persona', 'skills', 'extra'):
-        name = preset.get(seg)
-        if not name or name == 'none':
-            continue
-        path = os.path.join(loader, seg, str(name) + '.md')
-        body = _read_text(path)
-        info['segs'].append({'seg': seg, 'name': name, 'chars': len(body), 'exists': bool(body)})
-        info['chars'] += len(body)
-    info['ok'] = info['chars'] > 0
-    return info
 
 
 # ---------------------------------------------------------------- 技能与清单
@@ -303,14 +153,12 @@ def build_memes_block(cfg: PetConfig) -> str:
 
 
 # ---------------------------------------------------------------- 组装
-def build_append(cfg: PetConfig) -> str:
+def build_prompt(cfg: PetConfig) -> str:
     '''
-    组装「桌宠追加段」（人设 + 触发词规程 + 技能 + 清单）。
-
-    模板取插件目录的 `prompt.appendFile`；缺失时用内置简版。
+    组装整份提示词：`prompt.md` + 配置占位符，不再读后端基线。
 
     @param cfg: 成品配置
-    @returns: 追加段全文（不含基线）
+    @returns: 完整系统提示词；模板缺失时退回内置简版
     '''
     path = cfg.prompt_append_file
     if not os.path.isabs(path):
@@ -327,27 +175,9 @@ def build_append(cfg: PetConfig) -> str:
     ).strip()
 
 
-def build_prompt(cfg: PetConfig) -> str:
-    '''
-    组装整份统一提示词：基线在前，桌宠追加段在后。
-
-    @param cfg: 成品配置
-    @returns: 完整系统提示词
-    '''
-    base = load_base_prompt(cfg)
-    append = build_append(cfg)
-    if not base:
-        return append
-    return base + '\n\n' + _SEPARATOR + '\n\n' + append
-
-
-#: 基线与追加段之间的分隔（让模型清楚「以下只是补充，上面的规则照旧」）
-_SEPARATOR = '---\n\n（下面是桌宠补充说明。上文全部规则与工具能力**继续有效**，不要因为这段而忽略它们。）'
-
-
 def apply_overwrite(client: BackendClient, cfg: PetConfig, prompt: Optional[str] = None) -> bool:
     '''
-    把统一提示词装进后端会话（`#bot prompt PROMPTOVERWRITE <全文>`）。
+    把整份提示词装进后端会话（`#bot prompt PROMPTOVERWRITE <全文>`）。
 
     **会重置会话**：后端 set_prompt 会把 messages 换成只剩这份系统提示。
     所以只应由用户显式开启（`prompt.overwriteEnabled = true`）或手动点菜单触发。
@@ -371,9 +201,9 @@ def apply_overwrite(client: BackendClient, cfg: PetConfig, prompt: Optional[str]
 
 class PromptKit:
     '''
-    一只宠物持有的提示词工具：按需组装一次，之后复用。
+    一只宠物持有的提示词工具：**组装一次，之后固定不变**。
 
-    配置可能被「重载配置」换掉，所以提供 `refresh()` 清缓存。
+    配置被「重载配置」换掉时才需要 `refresh()` 清缓存重新组装。
     '''
 
     def __init__(self, cfg: PetConfig) -> None:
@@ -381,7 +211,7 @@ class PromptKit:
         self._cached: Optional[str] = None
 
     def text(self) -> str:
-        '''组装（或取缓存的）统一提示词。'''
+        '''组装（或取缓存的）整份提示词。'''
         if self._cached is None:
             self._cached = build_prompt(self.cfg)
         return self._cached
@@ -392,12 +222,13 @@ class PromptKit:
 
     def summary(self) -> Dict[str, Any]:
         '''提示词构成摘要（自检 / 预览用）。'''
-        base_info = base_prompt_summary(self.cfg)
-        append = build_append(self.cfg)
+        text = self.text()
         return {
-            'base': base_info,
-            'appendChars': len(append),
-            'totalChars': len(self.text()),
+            'file': self.cfg.prompt_append_file,
+            'chars': len(text),
+            'skillsChars': len(build_skills_block(self.cfg)),
+            'actions': len(build_actions_block(self.cfg).split('、')) if build_actions_block(self.cfg) else 0,
+            'memes': len(build_memes_block(self.cfg).split('、')) if build_memes_block(self.cfg) else 0,
         }
 
     def apply(self, client: BackendClient) -> bool:
@@ -409,10 +240,10 @@ class PromptKit:
         return apply_overwrite(client, self.cfg, self.text())
 
 
-#: 追加段模板缺失时的兜底（比 prompt.md 短，但包含全部关键约定）
+#: 模板缺失时的兜底（比 prompt.md 短，但包含全部关键约定）
 _FALLBACK_APPEND = (
     '# 桌宠补充说明\n\n'
-    '你在上面的 Agent 身份之外，**同时**是主人桌面上的桌宠「'
+    '你是主人桌面上的桌宠「'
     + _TOKEN_NAME
     + '」。\n\n'
     + _TOKEN_PERSONA

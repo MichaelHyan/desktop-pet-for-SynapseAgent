@@ -30,7 +30,6 @@
 
 from __future__ import annotations
 
-import re
 import threading
 import time
 import tkinter as tk
@@ -40,12 +39,8 @@ from typing import Any, Dict, Optional
 from . import menu as menu_mod
 from .client import BackendClient
 from .config import PetConfig
+from .marks import MarkBuffer
 from .quickask import collect_reply
-
-#: 动作标记：[[anim:动画名]]
-_ANIM_RE = re.compile(r'\[\[\s*anim\s*:\s*([^\]\n]+?)\s*\]\]', re.IGNORECASE)
-#: 配图标记：[[meme:名称]]
-_MEME_RE = re.compile(r'\[\[\s*meme\s*:\s*([^\]\n]+?)\s*\]\]', re.IGNORECASE)
 
 #: 等待回复的最长时间（秒）
 _REPLY_TIMEOUT = 180.0
@@ -59,29 +54,6 @@ _WIN_MIN_W = 380
 _WIN_MIN_H = 360
 
 _singleton: Optional['ChatWindow'] = None
-
-
-def _split_marks(text: str) -> Dict[str, Any]:
-    '''
-    拆出动作 / 配图标记。
-
-    标记被**移出**正文：它们是指令，不该显示给用户。
-    模型没输出标记时两个字段都是 None。
-
-    @param text: 模型输出的一段文本
-    @returns: {text: 干净正文, anim: 动作名或 None, meme: 配图名或 None}
-    '''
-    anim: Optional[str] = None
-    meme: Optional[str] = None
-    m = _ANIM_RE.search(text or '')
-    if m:
-        anim = m.group(1).strip()
-    m = _MEME_RE.search(text or '')
-    if m:
-        meme = m.group(1).strip()
-    clean = _ANIM_RE.sub('', text or '')
-    clean = _MEME_RE.sub('', clean).strip()
-    return {'text': clean, 'anim': anim, 'meme': meme}
 
 
 class ChatWindow:
@@ -308,6 +280,8 @@ class ChatWindow:
         收尾复用 `quickask.collect_reply`（终态后连续取到空才收工），
         与碎碎念 / 小功能走同一套逻辑，避免两处行为漂移。
         '''
+        # 跨段标记必须由同一个缓冲拼：单段正则匹配不到被切断的 [[anim:...]]
+        buf = MarkBuffer()
         try:
             ts = self.client.ask(message)
             if not ts:
@@ -318,8 +292,12 @@ class ChatWindow:
                 ts,
                 wait_limit=_REPLY_TIMEOUT,
                 poll=_POLL_SEC,
-                on_chunk=self._consume,
+                on_chunk=lambda chunk: self._consume(chunk, buf),
             )
+            tail = buf.flush()
+            if tail.strip():
+                self._ui_append('宠物', tail.strip())
+            self._apply_marks(buf)
             if not collected:
                 self._ui_append('系统', '这一轮没有拿到回复（可能超时或被暂停）。')
         except Exception as e:  # noqa: BLE001
@@ -328,15 +306,23 @@ class ChatWindow:
             self._busy = False
             self._ui_busy_done()
 
-    def _consume(self, chunk: str) -> None:
-        '''处理一段输出：拆标记、上屏正文、驱动动作与配图。'''
-        marks = _split_marks(chunk)
-        if marks['text']:
-            self._ui_append('宠物', marks['text'])
-        if marks['anim']:
-            self._ui_apply_anim(marks['anim'])
-        if marks['meme']:
-            self._ui_apply_meme(marks['meme'])
+    def _consume(self, chunk: str, buf: MarkBuffer) -> None:
+        '''
+        处理一段输出：跨段标记由 MarkBuffer 扣留，这里只上屏确定安全的正文。
+
+        @param chunk: 后端推来的一段
+        @param buf: 本次回复共用的标记缓冲
+        '''
+        safe = buf.feed(chunk)
+        if safe.strip():
+            self._ui_append('宠物', safe.strip())
+
+    def _apply_marks(self, buf: MarkBuffer) -> None:
+        '''收尾后统一执行：一条回复最多演一个动作、弹一张图。'''
+        if buf.anim:
+            self._ui_apply_anim(buf.anim)
+        if buf.meme:
+            self._ui_apply_meme(buf.meme)
 
     # ------------------------------------------------------------------ UI 回调
     def _ui_append(self, who: str, text: str) -> None:

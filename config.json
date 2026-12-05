@@ -12,7 +12,6 @@
     "marginY": 100,
     "topmost": true,
     "clickSoundEnabled": true,
-    "whisperEnabled": true,
     "workStatusEnabled": true,
     "fixedEnabled": false,
     "dragEnabled": true,
@@ -29,13 +28,10 @@
     "dragSpring": true
   },
   "eventsRefreshSec": {
-    "whisper": 300,
     "sleepTalk": 60
   },
   "prompt": {
     "overwriteEnabled": true,
-    "basePreset": "agent_modify",
-    "baseDir": "../..",
     "appendFile": "prompt.md",
     "skills": ["天气查询", "黄历"],
     "skillDir": "../../skills",
@@ -43,6 +39,8 @@
     "features": ["weather", "almanac"]
   },
   "whisper": {
+    "enabled": true,
+    "intervalSec": 300,
     "trigger": "（碎碎念）"
   },
   "sleepTalk": {

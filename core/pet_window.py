@@ -64,6 +64,7 @@ from .physics import (
     spring_step,
     trim_trail,
 )
+from .marks import split_marks
 from .playback import Playback
 from .promptkit import PromptKit
 from .quickask import QuickAsker
@@ -829,9 +830,31 @@ class PetWindow:
         '''显示碎碎念：动画与气泡时长互相独立（对应上游 speak）。'''
         if self._destroyed:
             return
-        self.animator.speak(anim=True)
+        self._speak_reply(line, fallback_meme=meme)
+
+    def _speak_reply(self, text: str, fallback_meme: Optional[str] = None,
+                     animate: bool = True) -> None:
+        '''
+        模型回复 → 气泡的唯一出口（碎碎念 / 说梦话 / 小功能都走这里）。
+
+        标记一律不显示：`[[anim:...]]` 转成当场表演，`[[meme:...]]` 转成配图；
+        模型没指定配图时才用 `fallback_meme`（随机抽的那张）。
+
+        @param text: 模型原文（可能带标记）
+        @param fallback_meme: 兜底配图名
+        @param animate: 是否触发说话动画
+        '''
+        if self._destroyed:
+            return
+        marks = split_marks(text)
+        body = marks['text'] or '……'
+        if animate:
+            self.animator.speak(anim=True)
+        if marks['anim']:
+            self.play_external(marks['anim'], True)
+        meme = marks['meme'] or fallback_meme
         image = self.cfg.meme_path(meme) if meme else None
-        self.bubble.show(line, image_path=image, anchor=self._anchor(), duration=self.cfg.bubble_sec)
+        self.bubble.show(body, image_path=image, anchor=self._anchor(), duration=self.cfg.bubble_sec)
 
     def _schedule_sleep_talk(self, sleeping: bool) -> None:
         '''睡觉时说梦话（只在开了碎碎念时生效）。'''
@@ -857,9 +880,8 @@ class PetWindow:
 
         def on_line(line: str) -> None:
             def show() -> None:
-                if self._destroyed:
-                    return
-                self.bubble.show(line, anchor=self._anchor(), duration=self.cfg.bubble_sec)
+                # 说梦话只弹气泡、不换动画（睡姿不能被打断）
+                self._speak_reply(line, animate=False)
 
             try:
                 self.root.after(0, show)
@@ -919,9 +941,7 @@ class PetWindow:
             line = (text or '').strip() or ('没查到结果呢' if text == '' else text)
 
             def show() -> None:
-                if self._destroyed:
-                    return
-                self.bubble.show(line, anchor=self._anchor(), duration=self.cfg.bubble_sec)
+                self._speak_reply(line, animate=False)
 
             try:
                 self.root.after(0, show)
@@ -965,12 +985,16 @@ class PetWindow:
         return self.animator.play_animation(name, once)
 
     def show_text(self, text: str, image_path: Optional[str] = None, duration: Optional[float] = None) -> None:
-        '''外部弹气泡。'''
+        '''外部弹气泡（标记会被剥离，动作当场演，配图可来自标记）。'''
         if self._destroyed:
             return
+        marks = split_marks(text)
+        if marks['anim']:
+            self.play_external(marks['anim'], True)
+        path = image_path or (self.cfg.meme_path(marks['meme']) if marks['meme'] else None)
         self.bubble.show(
-            text,
-            image_path=image_path,
+            marks['text'] or '……',
+            image_path=path,
             anchor=self._anchor(),
             duration=self.cfg.bubble_sec if duration is None else duration,
         )

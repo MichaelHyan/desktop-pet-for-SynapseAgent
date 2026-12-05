@@ -195,14 +195,24 @@ def main():
     ok('后端离线 → 碎碎念用内置台词兜底（不卡 90 秒）')
 
     # ------------------------------------------------------------ 8) 对话标记解析
-    from core.chat import _split_marks
+    from core.marks import MarkBuffer, split_marks
 
-    parsed = _split_marks('好啊～我这就去 [[anim:吃西瓜]] [[meme:可爱]]')
+    parsed = split_marks('好啊～我这就去 [[anim:吃西瓜]] [[meme:可爱]]')
     if parsed['text'] != '好啊～我这就去':
         fail('标记没被移出正文：%r' % parsed['text'])
     if parsed['anim'] != '吃西瓜' or parsed['meme'] != '可爱':
         fail('标记解析不对：%r' % (parsed,))
     ok('对话标记解析：正文干净、动作与配图分别取出')
+
+    # 跨段：标记被切成两段也必须拼回来，半截不能漏上屏
+    buf = MarkBuffer()
+    shown = buf.feed('好啊～我去 [[an') + buf.feed('im:吃西瓜]] [[meme:可') + buf.feed('爱]]')
+    shown += buf.flush()
+    if '[' in shown or ']' in shown:
+        fail('跨段标记漏进了正文：%r' % shown)
+    if buf.anim != '吃西瓜' or buf.meme != '可爱':
+        fail('跨段标记解析不对：anim=%r meme=%r' % (buf.anim, buf.meme))
+    ok('跨段标记：被切断的 [[anim:…]] 能拼回并从正文剔除')
 
     if pet.play_external('不存在的动画', True):
         fail('不存在的动画应被拒绝')

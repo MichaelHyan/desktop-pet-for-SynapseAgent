@@ -43,7 +43,6 @@ DEFAULT_PLUGIN: Dict[str, Any] = {
         'marginY': 100,
         'topmost': True,
         'clickSoundEnabled': True,
-        'whisperEnabled': False,
         'workStatusEnabled': True,
         'fixedEnabled': False,
         'dragEnabled': True,
@@ -60,26 +59,26 @@ DEFAULT_PLUGIN: Dict[str, Any] = {
         'dragSpring': True,
     },
     'eventsRefreshSec': {
-        'whisper': 300,
         'sleepTalk': 60,
     },
-    # 提示词：**基线（后端预设）+ 追加段**。
+    # 提示词：整份就是插件根目录的 prompt.md，不与后端任何预设拼接。
     # 覆写默认关：`#bot prompt` 会把当前会话重置成只剩系统提示（截断会话）。
     'prompt': {
         'overwriteEnabled': False,
-        # 基线预设名（prompt_loader/config.json 的键）；留空 = 不要基线（不推荐）
-        'basePreset': 'agent_modify',
-        # 基线根目录（相对插件目录）；里面应当有 prompt_loader/
-        'baseDir': '../..',
-        # 追加段模板（相对插件目录）
+        # 提示词模板（相对插件目录）：这就是完整的系统提示词
         'appendFile': 'prompt.md',
         'skills': ['天气查询', '黄历'],
         'skillDir': '../../skills',
         'skillCharLimit': 1200,
         'features': ['weather', 'almanac'],
     },
-    # 触发词：碎碎念 / 说梦话只发这一句，怎么回由提示词规定
-    'whisper': {'trigger': '（碎碎念）'},
+    # 碎碎念：开关 / 周期 / 触发词集中在这一段（唯一入口）。
+    # 旧字段 pet.whisperEnabled 与 eventsRefreshSec.whisper 已废弃，不再读取。
+    'whisper': {
+        'enabled': False,
+        'intervalSec': 300,
+        'trigger': '（碎碎念）',
+    },
     'sleepTalk': {'trigger': '（说梦话）'},
     # 小功能的触发词模板（{arg} 会被替换成参数）
     'features': {
@@ -129,7 +128,6 @@ class PetConfig:
         self.margin_y: int = int(pet.get('marginY') or 0)
         self.topmost: bool = bool(pet.get('topmost', True))
         self.click_sound_enabled: bool = bool(pet.get('clickSoundEnabled', True))
-        self.whisper_enabled: bool = bool(pet.get('whisperEnabled', False))
         self.work_status_enabled: bool = bool(pet.get('workStatusEnabled', True))
         self.fixed_enabled: bool = bool(pet.get('fixedEnabled', False))
         self.drag_enabled: bool = bool(pet.get('dragEnabled', True))
@@ -147,22 +145,21 @@ class PetConfig:
 
         events = plugin.get('eventsRefreshSec', {})
         assets_events = assets.get('eventsRefreshSec', {}) or {}
-        self.whisper_sec: float = float(events.get('whisper') or assets_events.get('whisper') or 300)
         self.sleep_talk_sec: float = float(events.get('sleepTalk') or assets_events.get('sleepTalk') or 60)
 
-        # —— 提示词架构：基线（后端预设）+ 追加段
+        # —— 提示词：只读插件的 prompt.md，组装一次后固定不变
         prompt = plugin.get('prompt', {})
         self.prompt_overwrite_enabled: bool = bool(prompt.get('overwriteEnabled', False))
-        self.prompt_base_preset: str = str(prompt.get('basePreset') or '')
-        self.prompt_base_dir: str = str(prompt.get('baseDir') or '../..')
         self.prompt_append_file: str = str(prompt.get('appendFile') or 'prompt.md')
         self.prompt_skills: List[str] = _str_list(prompt.get('skills')) or ['天气查询', '黄历']
         self.prompt_skill_dir: str = str(prompt.get('skillDir') or '../../skills')
         self.prompt_skill_char_limit: int = max(300, int(prompt.get('skillCharLimit') or 1200))
         self.features: List[str] = _str_list(prompt.get('features')) or ['weather', 'almanac']
 
-        # —— 触发词
+        # —— 碎碎念：开关 / 周期 / 触发词，只认 whisper 这一段
         whisper = plugin.get('whisper', {})
+        self.whisper_enabled: bool = bool(whisper.get('enabled', False))
+        self.whisper_sec: float = _positive_num(whisper.get('intervalSec'), 300)
         self.whisper_trigger: str = str(whisper.get('trigger') or '（碎碎念）')
         sleep_talk = plugin.get('sleepTalk', {})
         self.sleep_talk_trigger: str = str(sleep_talk.get('trigger') or '（说梦话）')
@@ -332,6 +329,15 @@ def _num(value: Any, fallback: float) -> float:
     except (TypeError, ValueError):
         return float(fallback)
     return f
+
+
+def _positive_num(value: Any, fallback: float) -> float:
+    '''正数就用它；非数字 / 非正数回落默认（周期不能是 0 或负数）。'''
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return float(fallback)
+    return f if f > 0 else float(fallback)
 
 
 def load(plugin_path: str = PLUGIN_JSON, animations_path: str = ANIMATIONS_JSON) -> PetConfig:

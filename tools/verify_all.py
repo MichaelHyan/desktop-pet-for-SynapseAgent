@@ -29,7 +29,7 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STEPS = [
     ('自检（依赖/素材/提示词/技能/触发词/后端）', 'main.py', ['--check']),
     ('离线自检（解码/合成/随机链/睡觉/菜单）', 'tools/smoke_test.py', []),
-    ('提示词组装检查（基线 + 追加段）', 'tools/prompt_preview.py', ['--head', '6']),
+    ('提示词组装检查（只读 prompt.md）', 'tools/prompt_preview.py', ['--head', '6']),
     ('分段收尾（迟到段/夹空段/硬上限）', 'tools/test_segments.py', []),
     ('对话窗验收（输入框可见 + 发送零附加）', 'tools/test_chat_layout.py', []),
     ('交互回归（点/拖/甩/睡/菜单/兜底）', 'tests/interaction_check.py', []),

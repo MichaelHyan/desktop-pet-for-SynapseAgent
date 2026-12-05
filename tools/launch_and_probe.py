@@ -5,7 +5,7 @@
 三件事，每件都打印可核对的证据：
 
   1. **不覆写提示词**：断言 `prompt.overwriteEnabled == False`，
-     确保这次启动不会碰用户正在进行的会话；同时报基线是否可读
+     确保这次启动不会碰用户正在进行的会话；同时确认 prompt.md 能展开
      （只组装、不发送，所以不会有任何副作用）。
   2. **独立控制台拉起**：用 CREATE_NEW_CONSOLE 起子进程，
      本脚本退出后它继续活着（桌宠不该被调用方绑死）。
@@ -112,17 +112,16 @@ def main() -> int:
         return 1
     ok('prompt.overwriteEnabled = false（不会覆写提示词、不动你的会话）')
 
-    # 只组装不发送：确认基线可读，但不产生任何副作用
+    # 只组装不发送：确认 prompt.md 能展开，但不产生任何副作用
     kit = PromptKit(cfg)
     summary = kit.summary()
-    base = summary['base']
-    if base['ok']:
-        ok('基线与追加段可组装：%d 字（基线 %d + 追加 %d，本次启动不发送）'
-           % (summary['totalChars'], base['chars'], summary['appendChars']))
-        ok('基线预设 %r：%s' % (base['preset'],
-                              ' + '.join('%s %d字' % (s['seg'], s['chars']) for s in base['segs'])))
+    if summary['chars'] > 0:
+        ok('提示词可组装：%d 字（%s，本次启动不发送）'
+           % (summary['chars'], summary['file']))
+        ok('技能正文 %d 字 / 动作 %d 个 / 表情包 %d 个'
+           % (summary['skillsChars'], summary['actions'], summary['memes']))
     else:
-        print('  [WARN] 基线不可读（预设 %r）：装入提示词时只会送追加段' % base['preset'])
+        print('  [WARN] 提示词为空（检查 %s）' % summary['file'])
 
     # ---- 2) 后端连通（启动前先确认）
     from core.client import BackendClient

@@ -92,7 +92,8 @@ def main():
         from core.whisper import Whisperer
 
         got = []
-        w = Whisperer(client, '你是主人桌面上的Q版蓝发小女仆。', prefix='（桌宠碎碎念测试）')
+        # 只发触发词：怎么做由已装入的 prompt.md 规定（不再现拼长指令）
+        w = Whisperer(client, '（碎碎念）')
         w.request(callback=lambda line: got.append(line))
         deadline = time.time() + 120.0
         while time.time() < deadline and not got:

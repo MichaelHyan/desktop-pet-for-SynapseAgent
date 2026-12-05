@@ -47,8 +47,8 @@ SynapseAgent 的后端只有**一条对话流**，改人设只能全局覆写：
 
 | 做法 | 说明 |
 |---|---|
-| **基线在前** | 从 `prompt_loader/` 现读后端当前预设（默认 `agent_modify`），**全部工具能力一字不改**地排在提示词最前 |
-| **追加段在后** | 人设、触发词规程、技能用法、动作与配图表写在 `prompt.md`，拼在基线之后 |
+| **单一来源** | 整份提示词就是 `prompt.md`（+ 五个配置占位符），一次组装、**固定不变**；不读 `prompt_loader/` 的任何预设，也不与它拼接 |
+| **不含后端工具规范** | 按需求选定「B 方案」：`prompt.md` 即全部提示词。触发词与标记联动照常可用；小功能能否真的调到工具，取决于 `prompt.md` 里写了什么 |
 | **触发词驱动** | 之后这些功能只发**一句标记**：`（碎碎念）`、`（说梦话）`、`（天气 北京）`、`（黄历）` |
 | **覆写默认关闭** | `prompt.overwriteEnabled = false`。因为覆写会截断会话：碎碎念走本地台词兜底，小功能提示「需要先装入提示词」，**不把标记当怪话发给后端** |
 | **手动可装** | 右键菜单「装入提示词（会重置会话）」，或把开关改成 `true`（启动时后台装一次） |
@@ -165,7 +165,6 @@ python main.py
     "marginY": 100,
     "topmost": true,
     "clickSoundEnabled": true,
-    "whisperEnabled": true,                 // 定时碎碎念开关
     "workStatusEnabled": true,
     "fixedEnabled": false,                  // true = 不自己转向 / 走开
     "dragEnabled": true,
@@ -182,20 +181,23 @@ python main.py
     "dragSpring": true                      // false = 刚性跟随
   },
   "eventsRefreshSec": {
-    "whisper": 300,                         // 碎碎念周期
     "sleepTalk": 60                         // 说梦话周期
   },
 
   // ===== 提示词与触发词（新架构）=====
   "prompt": {
     "overwriteEnabled": false,              // ⚠️ 开启会清空当前会话，默认关
-    "promptFile": "prompt.md",              // 统一提示词模板
+    "appendFile": "prompt.md",              // 唯一提示词模板（相对插件目录）
     "skills": ["天气查询", "黄历"],          // 要嵌入的技能（从 ../../skills 读）
     "skillDir": "../../skills",
     "skillCharLimit": 1200,                 // 每个技能正文最多嵌多少字
     "features": ["weather", "almanac"]      // 启用的功能 id（对应下面 features）
   },
-  "whisper":    { "trigger": "（碎碎念）" },
+  "whisper": {
+    "enabled": true,                        // 定时碎碎念开关（碎碎念唯一入口）
+    "intervalSec": 300,                     // 碎碎念周期（秒，必须 > 0）
+    "trigger": "（碎碎念）"                  // 只发这一句，怎么做由提示词规定
+  },
   "sleepTalk":  { "trigger": "（说梦话）" },
   "features": {
     "weather": { "label": "查天气", "trigger": "（天气 {arg}）", "argHint": "城市名，如 北京" },
@@ -215,7 +217,7 @@ python main.py
 
 ### `prompt.md`（统一提示词模板）
 
-整份提示词就是它 + 技能正文拼出来的。可用的占位符：
+整份系统提示词就是它展开后的文本——不再有「后端基线」那一段。可用的占位符：
 
 | 占位符 | 会被替换成 |
 |---|---|
