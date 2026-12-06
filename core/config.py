@@ -48,6 +48,13 @@ DEFAULT_PLUGIN: Dict[str, Any] = {
         'dragEnabled': True,
         'bubbleSec': 10,
     },
+    # 随机动画节流：以循环待机为主，隔 holdMinSec~holdMaxSec 秒才抽下一段随机动作。
+    # enabled = false 时回到旧行为：上一段播完立刻抽下一段，连着不断。
+    'randomAnim': {
+        'enabled': True,
+        'holdMinSec': 10,
+        'holdMaxSec': 40,
+    },
     'physics': {
         'gravity': 1400,
         'restitution': 0.78,
@@ -132,6 +139,14 @@ class PetConfig:
         self.fixed_enabled: bool = bool(pet.get('fixedEnabled', False))
         self.drag_enabled: bool = bool(pet.get('dragEnabled', True))
         self.bubble_sec: float = float(pet.get('bubbleSec') or 10)
+
+        # —— 随机动画节流：循环待机为主，隔随机时间才播下一段随机动作
+        ra = plugin.get('randomAnim', {})
+        self.random_anim_enabled: bool = bool(ra.get('enabled', True))
+        _lo = _positive_num(ra.get('holdMinSec'), 10)
+        _hi = _positive_num(ra.get('holdMaxSec'), 40)
+        self.random_hold_min: float = min(_lo, _hi)
+        self.random_hold_max: float = max(_lo, _hi)
 
         phys = plugin.get('physics', {})
         self.gravity: float = float(phys.get('gravity', 1400))

@@ -51,6 +51,8 @@ class Animator:
         self.on_play: Callable[[str, bool], None] = lambda name, once: None
         self.request_walk: Optional[Callable[[str], bool]] = None
         self.on_sleep_phase: Callable[[str], None] = lambda phase: None
+        #: 随机链节流（由 UI 注入）：返回 True = 本轮已接管，状态机不再自己掷骰
+        self.on_random_due: Optional[Callable[[], bool]] = None
 
         #: 当前动画名与是否单次
         self.current: str = ''
@@ -144,7 +146,7 @@ class Animator:
             self._sleep_phase = None
             self._sleep_set = None
             self.on_sleep_phase('done')
-            self.pick_next()
+            self._random_next()
             return True
         # loop 阶段是循环动画，正常情况下收不到 ended；真收到就一律忽略
         return True
@@ -199,6 +201,18 @@ class Animator:
         return True
 
     # ------------------------------------------------------------------ 随机链
+    def _random_next(self) -> None:
+        '''
+        随机链的交棒点。
+
+        UI 层注入 `on_random_due`（随机动画节流）后由它决定要不要现在抽：
+        返回 True = 已接管（切到循环待机、隔一段随机时间再抽）；
+        没注入或它说不管，就自己按权重掷骰。
+        '''
+        if self.on_random_due is not None and self.on_random_due():
+            return
+        self.pick_next()
+
     def pick_next(self) -> None:
         '''
         按权重掷骰选择下一段自播动画。
@@ -267,7 +281,7 @@ class Animator:
         if current in self.pool('turn'):
             next_facing = 'right' if self.facing == 'left' else 'left'
             self.facing = next_facing
-            self.pick_next()
+            self._random_next()
             return {'kind': 'turn', 'facing': next_facing}
 
         if current in self.pool('drag') or current in self.pool('clicks') or current in self.pool('impacts'):
@@ -276,7 +290,7 @@ class Animator:
             self._play(pick(self.pool('idle'), current), True)
             return {'kind': 'interaction-done'}
 
-        self.pick_next()
+        self._random_next()
         return {'kind': 'random'}
 
     # ------------------------------------------------------------------ 碎碎念

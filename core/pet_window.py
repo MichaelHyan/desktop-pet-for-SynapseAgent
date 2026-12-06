@@ -125,6 +125,8 @@ class PetWindow:
         self.animator = Animator(cfg)
         self.animator.on_play = self._on_play
         self.animator.request_walk = self._request_walk
+        # 随机链节流：播完随机动作先进循环待机，隔随机时间再抽下一段
+        self.animator.on_random_due = self._on_random_due
         self.phys = Physics(
             gravity=cfg.gravity,
             restitution=cfg.restitution,
@@ -165,6 +167,10 @@ class PetWindow:
 
         # —— 走位
         self._walk: Optional[Dict[str, float]] = None
+
+        # —— 随机链节流：待机到点的时间戳与当前待机动画（0 / 空 = 没在等）
+        self._random_hold_until = 0.0
+        self._hold_anim = ''
 
         # —— 计时器与生命周期
         self._last_tick = time.time()
@@ -273,6 +279,7 @@ class PetWindow:
             self._step_physics(dt)
             self._step_walk(now)
             self._step_tilt(dt)
+            self._step_random_hold(now)
 
             # 3) 取帧（可能触发播完）
             got, ended = self.playback.poll()
@@ -344,7 +351,7 @@ class PetWindow:
             self._pending_impact_anim = False
             if self.animator.impact_response():
                 return
-        self.animator.pick_next()
+        self._random_next()
 
     # ================================================================== 走位
     def _request_walk(self, name: str) -> bool:
@@ -460,6 +467,61 @@ class PetWindow:
         self._walk = None
         self.animator.handle_ended()
 
+    # ================================================================== 随机链节流
+    def _on_random_due(self) -> bool:
+        '''状态机把随机链交回来的闸门：能进循环待机就接管。'''
+        return self._begin_idle_hold()
+
+    def _random_next(self) -> None:
+        '''落地 / 回家等入口回随机链：节流开着就先待机，到点再抽下一段。'''
+        if not self._begin_idle_hold():
+            self.animator.pick_next()
+
+    def _begin_idle_hold(self) -> bool:
+        '''
+        切到循环待机，并随机安排下一次随机动画的时间。
+
+        @returns: True = 已接管（调用方不要再 pick_next）；False = 现在不适合待机
+        '''
+        if not self.cfg.random_anim_enabled:
+            return False
+        if self._mode != 'idle' or self._drag_active:
+            return False
+        if self.animator.sleeping() or self.animator.frozen:
+            return False
+        if self.animator.work_state not in (None, 'success', 'error'):
+            return False  # 忙碌中：让工作状态动画自己轮转
+        idle = pickers.pick(self.cfg.pool('idle'))
+        if not idle:
+            return False
+        self._walk = None
+        # 先记名再换源：播完判定靠 animator.current 认「刚播完的是哪一段」
+        self.animator.current = idle
+        self.animator.once = False
+        self._on_play_direct(idle, False)
+        self._hold_anim = idle
+        self._random_hold_until = time.time() + random.uniform(
+            self.cfg.random_hold_min, self.cfg.random_hold_max
+        )
+        return True
+
+    def _step_random_hold(self, now: float) -> None:
+        '''待机节流到点：按权重抽下一段随机动画（待机 / 转向 / 移动 / 小动作）。'''
+        if self._random_hold_until <= 0 or now < self._random_hold_until:
+            return
+        if self._mode != 'idle' or self._drag_active or self._walk is not None:
+            return
+        if self.animator.sleeping() or self.animator.frozen:
+            return
+        if self.animator.work_state not in (None, 'success', 'error'):
+            return
+        # 待机被别的东西顶掉（点击 / 碎碎念 / 档位动画）就作废，等它播完再重新排
+        if self.animator.current != self._hold_anim:
+            self._random_hold_until = 0.0
+            return
+        self._random_hold_until = 0.0
+        self.animator.pick_next()
+
     # ================================================================== 鼠标
     def _on_mouse(self, event: str, sx: int, sy: int) -> None:
         '''窗口消息回调（UI 线程）。sx/sy 是屏幕像素坐标。'''
@@ -538,7 +600,7 @@ class PetWindow:
             self.x = min(max(self.x, bx0), bx1)
             self.y = min(max(self.y, by0), by1)
             self._start_squash(0.9)
-            self.animator.pick_next()
+            self._random_next()
             return
         self._mode = 'fly'
         self._throw = ThrowState(self.x, self.y, vel[0], vel[1])
@@ -673,7 +735,7 @@ class PetWindow:
         self._throw = None
         self._walk = None
         self._init_position()
-        self.animator.pick_next()
+        self._random_next()
 
     def _reload_config(self) -> None:
         '''重载配置（动画池 / 物理 / 提示词 / 气泡参数）；尺寸变化会重建窗口。'''

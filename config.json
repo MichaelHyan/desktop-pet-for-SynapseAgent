@@ -17,6 +17,11 @@
     "dragEnabled": true,
     "bubbleSec": 10
   },
+  "randomAnim": {
+    "enabled": true,
+    "holdMinSec": 10,
+    "holdMaxSec": 40
+  },
   "physics": {
     "gravity": 1400,
     "restitution": 0.78,
