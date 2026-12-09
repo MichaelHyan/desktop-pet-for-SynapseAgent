@@ -118,7 +118,8 @@ def collect_reply(
         else:
             empty_streak += 1
 
-        if state in ('done', 'expired'):
+        if state in ('done', 'expired', 'foreign'):
+            # foreign：该世代不属于本设备，服务端拒取，视同终态收工
             reached_end = True
             drain_used += 1
             # 终态后继续取：连续拿到 drain_rounds 次空就收工；

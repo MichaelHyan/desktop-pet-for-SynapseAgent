@@ -36,12 +36,18 @@ from __future__ import annotations
 
 import json
 import threading
+import uuid
 from typing import Any, Dict, Optional
 
 import requests
 
 DEFAULT_URL = 'http://127.0.0.1:56700/cnmd'
-_HEADERS = {'Content-Type': 'application/json; charset=utf-8'}
+
+#: 本进程的随机设备标识：插件启动时生成一次，进程退出即失效。
+#: 服务端据此把「谁能取走哪条回复」限定在发起方。
+DEVICE_ID = 'dsh-pet-' + uuid.uuid4().hex[:12]
+_HEADERS = {'Content-Type': 'application/json; charset=utf-8',
+            'X-Device-Id': DEVICE_ID}
 
 #: 用拼接构造标签，避免源码里出现字面量工具标签
 _TAG_OPEN = '<' + 'tool_call>'
@@ -166,7 +172,8 @@ class BackendClient:
             backend 后端工况（cnm/worker/pending/msg_stack），取不到给空字典
             ok      这次请求是否连上了后端
         '''
-        empty = {'text': '', 'state': 'unknown', 'current': '', 'busy': True, 'backend': {}, 'ok': False}
+        empty = {'text': '', 'state': 'unknown', 'current': '', 'busy': True,
+                 'empty': True, 'backend': {}, 'ok': False}
         data = self._post({'method': 'answer_by_ts', 'params': {'ts': ts}})
         if not isinstance(data, dict) or data.get('ok') is False:
             return empty
@@ -177,7 +184,8 @@ class BackendClient:
             'text': str(flat.get('response') or ''),
             'state': state,
             'current': str(flat.get('current') or ''),
-            'busy': state not in ('done', 'expired'),
+            'busy': state not in ('done', 'expired', 'foreign'),
+            'empty': bool(flat.get('empty')),
             'backend': backend if isinstance(backend, dict) else {},
             'ok': True,
         }
