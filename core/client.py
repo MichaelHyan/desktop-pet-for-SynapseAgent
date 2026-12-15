@@ -35,6 +35,7 @@ pending / msg_stack），且不消费任何真实世代的内容。这是后端�
 from __future__ import annotations
 
 import json
+import os
 import threading
 import uuid
 from typing import Any, Dict, Optional
@@ -48,6 +49,9 @@ DEFAULT_URL = 'http://127.0.0.1:56700/cnmd'
 DEVICE_ID = 'dsh-pet-' + uuid.uuid4().hex[:12]
 _HEADERS = {'Content-Type': 'application/json; charset=utf-8',
             'X-Device-Id': DEVICE_ID}
+_TOKEN = (os.environ.get('SYNAPSE_TOKEN') or '').strip()
+if _TOKEN:
+    _HEADERS['X-Synapse-Token'] = _TOKEN
 
 #: 用拼接构造标签，避免源码里出现字面量工具标签
 _TAG_OPEN = '<' + 'tool_call>'
